@@ -14,11 +14,11 @@ show(`<figure><svg viewBox="0 0 120 170" style="stroke-width:1.1"><circle cx="86
 <label class="action picker primary"><svg viewBox="0 0 24 24"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>おみくじを撮る<input type=file accept="image/*" capture="environment" oninput="receive(this)" onchange="receive(this)"></label>
 <label class="action picker"><svg viewBox="0 0 24 24"><path d="M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17"/><circle cx="15" cy="8" r="1"/></svg>写真から選ぶ<input type=file accept="image/*"  oninput="receive(this)" onchange="receive(this)"></label>
 <center><button class=red onclick="start(true)">サンプルで試す</button></center>
-<p class=note>v0.3　写真を確認してから端末内で読み取ります。初回は認識データをダウンロードします。写真の外部送信・帳への保存はありません。</p><button onclick="start(false)">文字だけで入力する</button>`)}
+<p class=note>v0.4　写真を確認してから端末内で読み取ります。初回は認識データをダウンロードします。写真の外部送信・帳への保存はありません。</p><button onclick="start(false)">文字だけで入力する</button>`)}
 let angle=0,photo,mode=true
 function receive(input){
 const file=input.files[0];if(!file)return
-input.value='';clear();angle=0;mode=true
+input.value='';clear();angle=0;mode=true;red=false
 const token=job
 show('<h1>写真を開いています</h1><button onclick="home()">戻る</button>')
 const fail=()=>{if(token===job){clear();show('<h1>写真を開けません</h1><p>端末で写真を開き、JPEGかスクリーンショットを選び直してください。</p><button class=action onclick="home()">選び直す</button>')}}
@@ -34,9 +34,39 @@ const r=angle*Math.PI/180,x=Math.abs(Math.cos(r)),y=Math.abs(Math.sin(r)),w=phot
 canvas.width=Math.ceil(W*k)+24;canvas.height=Math.ceil(H*k)+24
 let ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(r);ctx.drawImage(photo,-w*k/2,-h*k/2,w*k,h*k)
 }
-function turn(delta){angle+=delta;draw(m.querySelector('canvas'),760)}
+function prepare(src,box,red){
+if(!box&&!red)return src
+const [x,y,w,h]=box||[0,0,1,1],W=w*src.width,H=h*src.height,k=Math.min(2,2300/Math.max(W,H))
+let out=document.createElement('canvas');out.width=Math.round(W*k)+32;out.height=Math.round(H*k)+32
+let ctx=out.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,out.width,out.height)
+ctx.drawImage(src,x*src.width,y*src.height,W,H,16,16,out.width-32,out.height-32)
+if(red){
+let im=ctx.getImageData(0,0,out.width,out.height),a=im.data
+for(let i=0;i<a.length;i+=4){
+let delta=a[i]-a[i+1],v=a[i+2]<a[i+1]-5?255:255-4*Math.max(0,delta+12)
+a[i]=a[i+1]=a[i+2]=v
+}
+let counts=new Int32Array(out.width)
+for(let i=0;i<a.length;i+=4)if(a[i]<150)counts[i/4%out.width]++
+for(let x=0;x<out.width;x++)if(counts[x]<out.height*.055||counts[x]>out.height*.74)for(let j=x*4;j<a.length;j+=out.width*4)a[j]=a[j+1]=a[j+2]=255
+ctx.putImageData(im,0,0)
+}
+return out
+}
+let box=null,anchor=null,red=false
+function turn(delta){angle+=delta;anchor=box=null;draw(m.querySelector('canvas'),1100);m.querySelector('#hint').textContent='範囲：写真全体'}
+function selectArea(e){
+let c=e.currentTarget,r=c.getBoundingClientRect(),u=(e.clientX-r.left)/r.width,v=(e.clientY-r.top)/r.height,ctx=c.getContext('2d'),hint=m.querySelector('#hint')
+if(!anchor){turn(0);anchor=[u,v];hint.textContent='反対側の角をタップしてください';ctx.resetTransform();ctx.fillStyle='#b23720';ctx.fillRect(u*c.width-9,v*c.height-9,18,18);return}
+let [a,b]=anchor;turn(0)
+let w=Math.abs(a-u),h=Math.abs(b-v)
+if(w<.035||h<.035){hint.textContent='範囲が小さすぎます。もう一度選んでください';return}
+box=[Math.min(a,u),Math.min(b,v),w,h];ctx.resetTransform();ctx.strokeStyle='#a33c23';ctx.lineWidth=5;ctx.strokeRect(box[0]*c.width,box[1]*c.height,w*c.width,h*c.height);hint.textContent='枠内だけを読み取ります'
+}
+function reselect(){if(confirm('入力を破棄して範囲を選び直しますか？')){red=false;mode=true;preview()}}
+
 function preview(){
-show('<h1>写真を確認する</h1><canvas style="display:block;max-width:100%;max-height:38vh;margin:auto"></canvas><center><button onclick="turn(-90)">左回転</button>　<button onclick="turn(-1)">−1°</button>　<button onclick="turn(1)">＋1°</button>　<button onclick="turn(90)">右回転</button></center><p class=note>文字の列をまっすぐに合わせてください。背景が広い場合は、写真アプリで紙の周りを切り取ると読みやすくなります。</p><button class="action primary" onclick="start(false,true)">縦書きで読み取り開始</button><button class=action onclick="mode=false;start(false,true)">横書きで読み取り開始</button><button onclick="home()">写真を選び直す</button>')
+show('<h1>写真を確認する</h1><p class=note>読みたい段の左上と右下を順にタップ。枠線や手は外してください。</p><canvas onclick="selectArea(event)" style="display:block;max-width:100%;max-height:56vh;touch-action:manipulation;margin:auto"></canvas><p id=hint role=status></p><button onclick="turn(0)">範囲を解除</button><label><input style="width:auto;display:inline;margin:8px" type=checkbox onchange="red=this.checked">赤文字を強調（縦書き用）</label><center><button onclick="turn(-90)">左回転</button>　<button onclick="turn(-1)">−1°</button>　<button onclick="turn(1)">＋1°</button>　<button onclick="turn(90)">右回転</button></center><p class=note>文字の列をまっすぐに合わせてください。背景が広い場合は、写真アプリで紙の周りを切り取ると読みやすくなります。</p><button class="action primary" onclick="mode=true;start(false,true)">縦書きで読み取り開始</button><button class=action onclick="mode=false;start(false,true)">横書きで読み取り開始</button><button onclick="home()">写真を選び直す</button>')
 try{turn(0)}catch{show('<p>画像を描画できません。小さなJPEGで再試行してください。</p><button onclick="home()">戻る</button>')}
 }
 
@@ -60,7 +90,7 @@ show('<h1>原文を読み取り中</h1><p role=status>初回は日本語の認�
 let worker,timer,stage='画像の調整',timed=false
 try{
 let run=async()=>{
-let c=document.createElement('canvas');draw(c,2400);stage='認識プログラムの取得';
+let c=document.createElement('canvas');draw(c,2400);c=prepare(c,box,red&&vertical);stage='認識プログラムの取得';
 if(!window.Tesseract)await new Promise((ok,no)=>{let el=document.createElement('script');el.src=base+'tesseract.js@6.0.1/dist/tesseract.min.js';el.onload=ok;el.onerror=no;document.head.append(el)})
 if(id!==job)return
 let lang=vertical?'jpn_vert':'jpn'
@@ -71,15 +101,15 @@ return (await worker.recognize(c)).data}
 let data=await Promise.race([run(),new Promise((_,no)=>timer=setTimeout(()=>{timed=true;no()},90000))])
 if(id!==job)return
 if(!data.text.trim()){stage='文字の検出';throw Error()}
-Object.assign(d,parseSlip(data.text));d.notice='要確認：'+(vertical?'縦':'横')+'書きの読み取り候補です。写真と見比べ、誤字や区切りを訂正してください。'
+Object.assign(d,parseSlip(data.text));d.notice=(data.confidence<55||/[a-zA-Z]{4}/.test(data.text)?'誤認識の可能性が高いため、範囲を絞ってください。':'')+'要確認：'+(vertical?'縦':'横')+'書きの読み取り候補です。写真と見比べ、誤字や区切りを訂正してください。'
 }catch{if(id!==job)return;d.notice=stage+(timed?'が90秒でタイムアウトしました。':'に失敗しました。')+'通信または写真の向きを確認してください。'}
 finally{clearTimeout(timer);worker?.terminate()}
 if(id===job){job++;edit()}
 }
 function retry(v){if(confirm('訂正内容を読み取り直した結果に置き換えますか？')){Object.assign(d,Object.fromEntries(new FormData(m.querySelector('form'))));scan(v)}}
-function start(sample,auto){let now=new Date();d={id:Date.now(),sample,num:'',body:'',date:new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),place:'',luck:sample?'吉':'',song:sample?poem:'',items:sample?'願望　時を待て\n待人　来れど遅し\n失物　出づる':'',};auto?scan(mode):edit()}
+function start(sample,auto){if(auto&&anchor)return alert('範囲の反対側をタップしてください');let now=new Date();d={id:Date.now(),sample,num:'',body:'',date:new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),place:'',luck:sample?'吉':'',song:sample?poem:'',items:sample?'願望　時を待て\n待人　来れど遅し\n失物　出づる':'',};auto?scan(mode):edit()}
 function edit(){show(`<small>${d.sample?'サンプル（架空の御籤）':url?'写真から読み取り':'手入力'}</small><h1>原文を確認する</h1>
-${url?`<img src="${url}" alt="選んだ写真" onerror="this.replaceWith('写真を表示できません。JPEGで選び直してください')"><p class=note>${esc(d.notice)}</p><button onclick="retry(true)">縦書きで再読取</button>　<button onclick="retry(false)">横書きで再読取</button>`:''}
+${url?`<img src="${url}" alt="選んだ写真" onerror="this.replaceWith('写真を表示できません。JPEGで選び直してください')"><p class=note>${esc(d.notice)}</p><button class=row onclick="reselect()">同じ写真で範囲を選び直す</button><button onclick="retry(true)">縦書きで再読取</button>　<button onclick="retry(false)">横書きで再読取</button>`:''}
 <form><p class=note>記録日　${d.date}</p>
 ${[['place','神社・寺院名（任意）'],['luck','吉凶'],['num','御籤番号'],['song','御歌'],['body','運勢本文・未分類の原文'],['items','項目と原文（１行に１項目）']].map(([k,t],i)=>`<label>${t}${i<3?`<input name=${k} value="${esc(d[k]).replaceAll('"','&quot;')}">`:`<textarea rows=3 name=${k} placeholder="${i===5?'例：待人　来れど遅し':'該当なしなら空欄'}">${esc(d[k])}</textarea>`}</label>`).join('')}
 <p class=note>読めない文字は「？」にしてください。要確認として残し、解釈しません。</p><button class="action primary">意味を読む</button></form>`)
