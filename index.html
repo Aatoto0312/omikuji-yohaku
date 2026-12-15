@@ -1,24 +1,49 @@
 <!doctype html><html lang="ja"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>おみくじの余白</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#faf8f1;color:#292923;font:16px/1.8 sans-serif;overflow-wrap:anywhere}header,main{width:min(88%,580px);margin:auto}header{display:flex;align-items:center;justify-content:space-between;padding:16px 0;border-bottom:1px solid #aaa69c}button,input,textarea{font:inherit;color:inherit;background:none;border:0;border-radius:0;max-width:100%}button{cursor:pointer;min-height:44px;padding:6px 0}h1,h2,article,.brand{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-weight:500;letter-spacing:.08em}h1{font-size:28px;line-height:1.55}h2{font-size:22px;border-top:1px solid #bcb7aa;padding-top:20px;margin-top:32px}main{padding:20px 0 70px}small,.note,header button{font-size:14px}.brand{font-size:17px}small,.note{color:#635f56}.red,b{color:#a03c29;font-weight:500}.action,.row{width:100%;padding:13px 8px;border:1px solid;margin-top:12px;letter-spacing:.05em}.primary{background:#993924;color:white;border-color:#993924}.row{text-align:left;border-width:0 0 1px;border-color:#ccc6bb}svg{width:21px;vertical-align:middle;margin-right:9px;stroke:currentColor;fill:none;stroke-width:1.5}figure{margin:10px auto 24px;display:flex;justify-content:center;align-items:center;gap:34px}figure h1{writing-mode:vertical-rl;font-size:32px;letter-spacing:.16em;margin:0}figure svg{width:118px;margin:0}center{margin:14px 0}input,textarea{display:block;border:1px solid #aaa69c;width:100%;padding:9px;margin:4px 0 15px;background:#fffdf7}img{width:100%;max-height:38vh;object-fit:contain}article{white-space:pre-line;font-size:20px;margin:10px 0 16px}section{margin-bottom:26px}p{margin:10px 0}button:disabled{opacity:.65}label{display:block}
-</style>
+.picker{position:relative;text-align:center;overflow:hidden}.picker input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.picker:focus-within{outline:2px solid}</style>
 <header><button class=brand onclick="home()">おみくじの余白</button><button onclick="book()"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></svg>おみくじ帳</button></header>
 <main></main><script>const m=document.querySelector('main'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),key='yohaku1'
 let url='',d,records
-function clear(){job++;if(url)URL.revokeObjectURL(url);url=''}
+function clear(){job++;photo=null;if(url)URL.revokeObjectURL(url);url=''}
 function show(s){m.innerHTML=s;scrollTo(0,0)}
 function home(){
 clear()
 show(`<figure><svg viewBox="0 0 120 170" style="stroke-width:1.1"><circle cx="86" cy="39" r="17" fill="#a33e28" stroke="none"/><path d="M7 121L36 15 75 26 46 132Z M7 121L38 94 46 132 15 92 61 77 28 54 68 48M38 94L91 114 81 151 46 132M91 114L46 132M81 151L111 138 91 114M55 36l-4 15m-4-17-4 15m-4-17-4 15"/><path stroke="#99958c" d="M5 141h42m-25 6h37m-4 8h49"/></svg><h1>おみくじの<span class=red>余白</span></h1></figure>
 <center>引いた一枚を、読み返す。</center>
-<button class="action primary" onclick="pick(true)"><svg viewBox="0 0 24 24"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>おみくじを撮る</button>
-<button class=action onclick="pick(false)"><svg viewBox="0 0 24 24"><path d="M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17"/><circle cx="15" cy="8" r="1"/></svg>写真から選ぶ</button>
+<label class="action picker primary"><svg viewBox="0 0 24 24"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>おみくじを撮る<input type=file accept="image/*" capture="environment" oninput="receive(this)" onchange="receive(this)"></label>
+<label class="action picker"><svg viewBox="0 0 24 24"><path d="M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17"/><circle cx="15" cy="8" r="1"/></svg>写真から選ぶ<input type=file accept="image/*"  oninput="receive(this)" onchange="receive(this)"></label>
 <center><button class=red onclick="start(true)">サンプルで試す</button></center>
-<p class=note>v0.2　縦書きを端末で自動認識します。初回は認識データをダウンロードします。写真の外部送信・帳への保存はありません。</p><button onclick="start(false)">文字だけで入力する</button>`)}
-function pick(camera){let f=document.createElement('input');f.type='file';f.accept='image/*';if(camera)f.setAttribute('capture','environment');f.onchange=()=>{if(f.files.length){url=URL.createObjectURL(f.files[0]);start(false,true)}};f.click()}
+<p class=note>v0.3　写真を確認してから端末内で読み取ります。初回は認識データをダウンロードします。写真の外部送信・帳への保存はありません。</p><button onclick="start(false)">文字だけで入力する</button>`)}
+let angle=0,photo,mode=true
+function receive(input){
+const file=input.files[0];if(!file)return
+input.value='';clear();angle=0;mode=true
+const token=job
+show('<h1>写真を開いています</h1><button onclick="home()">戻る</button>')
+const fail=()=>{if(token===job){clear();show('<h1>写真を開けません</h1><p>端末で写真を開き、JPEGかスクリーンショットを選び直してください。</p><button class=action onclick="home()">選び直す</button>')}}
+try{
+url=URL.createObjectURL(file);photo=new Image()
+photo.onerror=fail;photo.onload=()=>{if(token!==job)return;preview()}
+photo.src=url
+setTimeout(()=>{if(token===job&&!photo?.naturalWidth)fail()},20000)
+}catch{fail()}
+}
+function draw(canvas,size){
+const r=angle*Math.PI/180,x=Math.abs(Math.cos(r)),y=Math.abs(Math.sin(r)),w=photo.naturalWidth,h=photo.naturalHeight,W=w*x+h*y,H=w*y+h*x,k=Math.min(size/Math.max(W,H),size>800?1.6:1)
+canvas.width=Math.ceil(W*k)+24;canvas.height=Math.ceil(H*k)+24
+let ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(r);ctx.drawImage(photo,-w*k/2,-h*k/2,w*k,h*k)
+}
+function turn(delta){angle+=delta;draw(m.querySelector('canvas'),760)}
+function preview(){
+show('<h1>写真を確認する</h1><canvas style="display:block;max-width:100%;max-height:38vh;margin:auto"></canvas><center><button onclick="turn(-90)">左回転</button>　<button onclick="turn(-1)">−1°</button>　<button onclick="turn(1)">＋1°</button>　<button onclick="turn(90)">右回転</button></center><p class=note>文字の列をまっすぐに合わせてください。背景が広い場合は、写真アプリで紙の周りを切り取ると読みやすくなります。</p><button class="action primary" onclick="start(false,true)">縦書きで読み取り開始</button><button class=action onclick="mode=false;start(false,true)">横書きで読み取り開始</button><button onclick="home()">写真を選び直す</button>')
+try{turn(0)}catch{show('<p>画像を描画できません。小さなJPEGで再試行してください。</p><button onclick="home()">戻る</button>')}
+}
+
 const poem='冬ながら春の隣の近ければ\n中垣よりぞ花は散りける'
 function parseSlip(raw){
 let out={luck:'',num:'',song:'',body:'',items:''},part='body'
+raw=raw.replace(/^(大吉|中吉|小吉|末吉|半吉|大凶|小凶|吉|凶)[ 　]*(?=運勢|御歌|和歌)/gm,'$1\n').replace(/[ 　]+(?=願望|待人|失物|商売|旅行|縁談|恋愛|学問|病気|出産|転居)/g,'\n')
 for(let line of raw.split(/\r?\n/)){
 let s=line.replace(/\s/g,'');if(!s)continue
 let n=s.match(/第[〇零一二三四五六七八九十百壱弐参拾0-9０-９]+番/);if(n&&!out.num){out.num=n[0];s=s.replace(n[0],'')}
@@ -32,28 +57,27 @@ let job=0
 async function scan(vertical=true){
 const id=++job,src=url,base='https://cdn.jsdelivr.net/npm/'
 show('<h1>原文を読み取り中</h1><p role=status>初回は日本語の認識データを取得します。</p><button onclick="home()">中止する</button>')
-let worker,timer
+let worker,timer,stage='画像の調整',timed=false
 try{
 let run=async()=>{
-let img=new Image();img.src=src;await img.decode()
-let c=document.createElement('canvas'),scale=Math.min(1,1900/Math.max(img.width,img.height));c.width=img.width*scale;c.height=img.height*scale;c.getContext('2d').drawImage(img,0,0,c.width,c.height)
+let c=document.createElement('canvas');draw(c,2400);stage='認識プログラムの取得';
 if(!window.Tesseract)await new Promise((ok,no)=>{let el=document.createElement('script');el.src=base+'tesseract.js@6.0.1/dist/tesseract.min.js';el.onload=ok;el.onerror=no;document.head.append(el)})
 if(id!==job)return
 let lang=vertical?'jpn_vert':'jpn'
-worker=await Tesseract.createWorker(lang,1,{workerPath:base+'tesseract.js@6.0.1/dist/worker.min.js',corePath:base+'tesseract.js-core@6.1.2',langPath:base+'@tesseract.js-data/'+lang+'@1.0.0/4.0.0',logger:x=>{if(id===job&&x.status==='recognizing text')m.querySelector('p').textContent='文字を確認中 '+Math.round(x.progress*100)+'%'}})
+stage="日本語データの準備";worker=await Tesseract.createWorker(lang,1,{workerPath:base+'tesseract.js@6.0.1/dist/worker.min.js',corePath:base+'tesseract.js-core@6.1.2',langPath:base+'@tesseract.js-data/'+lang+'@1.0.0/4.0.0',logger:x=>{if(id===job&&x.status==='recognizing text')m.querySelector('p').textContent='文字を確認中 '+Math.round(x.progress*100)+'%'}})
 if(id!==job){worker.terminate();return}
-await worker.setParameters({tessedit_pageseg_mode:vertical?'5':'3'})
+stage="文字認識";await worker.setParameters({tessedit_pageseg_mode:vertical?'5':'3'})
 return (await worker.recognize(c)).data}
-let data=await Promise.race([run(),new Promise((_,no)=>timer=setTimeout(no,90000))])
+let data=await Promise.race([run(),new Promise((_,no)=>timer=setTimeout(()=>{timed=true;no()},90000))])
 if(id!==job)return
-if(!data.text.trim())throw Error()
+if(!data.text.trim()){stage='文字の検出';throw Error()}
 Object.assign(d,parseSlip(data.text));d.notice='要確認：'+(vertical?'縦':'横')+'書きの読み取り候補です。写真と見比べ、誤字や区切りを訂正してください。'
-}catch{if(id!==job)return;d.notice='読み取れませんでした。通信や写真の向きを確認し、再試行するか、写真からコピーした文字を貼り付けてください。'}
+}catch{if(id!==job)return;d.notice=stage+(timed?'が90秒でタイムアウトしました。':'に失敗しました。')+'通信または写真の向きを確認してください。'}
 finally{clearTimeout(timer);worker?.terminate()}
 if(id===job){job++;edit()}
 }
-function retry(v){if(confirm('訂正内容を読み取り直した結果に置き換えますか？')){d.place=m.querySelector('[name=place]').value;scan(v)}}
-function start(sample,auto){let now=new Date();d={id:Date.now(),sample,num:'',body:'',date:new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),place:'',luck:sample?'吉':'',song:sample?poem:'',items:sample?'願望　時を待て\n待人　来れど遅し\n失物　出づる':'',};auto?scan():edit()}
+function retry(v){if(confirm('訂正内容を読み取り直した結果に置き換えますか？')){Object.assign(d,Object.fromEntries(new FormData(m.querySelector('form'))));scan(v)}}
+function start(sample,auto){let now=new Date();d={id:Date.now(),sample,num:'',body:'',date:new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),place:'',luck:sample?'吉':'',song:sample?poem:'',items:sample?'願望　時を待て\n待人　来れど遅し\n失物　出づる':'',};auto?scan(mode):edit()}
 function edit(){show(`<small>${d.sample?'サンプル（架空の御籤）':url?'写真から読み取り':'手入力'}</small><h1>原文を確認する</h1>
 ${url?`<img src="${url}" alt="選んだ写真" onerror="this.replaceWith('写真を表示できません。JPEGで選び直してください')"><p class=note>${esc(d.notice)}</p><button onclick="retry(true)">縦書きで再読取</button>　<button onclick="retry(false)">横書きで再読取</button>`:''}
 <form><p class=note>記録日　${d.date}</p>
