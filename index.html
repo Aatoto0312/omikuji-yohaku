@@ -5,7 +5,7 @@
 <header><button class=brand onclick="home()">おみくじの余白</button><button onclick="book()"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></svg>おみくじ帳</button></header>
 <main></main><script>const m=document.querySelector('main'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),key='yohaku1'
 let url='',d,records
-function clear(){if(url)URL.revokeObjectURL(url);url=''}
+function clear(){job++;if(url)URL.revokeObjectURL(url);url=''}
 function show(s){m.innerHTML=s;scrollTo(0,0)}
 function home(){
 clear()
@@ -14,22 +14,58 @@ show(`<figure><svg viewBox="0 0 120 170" style="stroke-width:1.1"><circle cx="86
 <button class="action primary" onclick="pick(true)"><svg viewBox="0 0 24 24"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>おみくじを撮る</button>
 <button class=action onclick="pick(false)"><svg viewBox="0 0 24 24"><path d="M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17"/><circle cx="15" cy="8" r="1"/></svg>写真から選ぶ</button>
 <center><button class=red onclick="start(true)">サンプルで試す</button></center>
-<p class=note>試作版では写真を見ながら原文を入力します。写真の外部送信・帳への保存はありません。</p><button onclick="start(false)">文字だけで入力する</button>`)}
-function pick(camera){let f=document.createElement('input');f.type='file';f.accept='image/*';if(camera)f.setAttribute('capture','environment');f.onchange=()=>{if(f.files.length){url=URL.createObjectURL(f.files[0]);start(false)}};f.click()}
+<p class=note>v0.2　縦書きを端末で自動認識します。初回は認識データをダウンロードします。写真の外部送信・帳への保存はありません。</p><button onclick="start(false)">文字だけで入力する</button>`)}
+function pick(camera){let f=document.createElement('input');f.type='file';f.accept='image/*';if(camera)f.setAttribute('capture','environment');f.onchange=()=>{if(f.files.length){url=URL.createObjectURL(f.files[0]);start(false,true)}};f.click()}
 const poem='冬ながら春の隣の近ければ\n中垣よりぞ花は散りける'
-function start(sample){let now=new Date();d={id:Date.now(),sample,date:new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),place:'',luck:sample?'吉':'',song:sample?poem:'',items:sample?'願望　時を待て\n待人　来れど遅し\n失物　出づる':'',};edit()}
-function edit(){show(`<small>${d.sample?'サンプル（架空の御籤）':'手入力・自動読取なし'}</small><h1>原文を確認する</h1>
-${url?`<img src="${url}" alt="選んだ写真" onerror="this.replaceWith('写真を表示できません。JPEGで選び直してください')"><p class=note>写真を見て入力、または写真アプリでコピーした文字を貼り付けてください。</p>`:''}
-<form><label>引いた日<input name=date type=date required value="${d.date}"></label>
-${[['place','神社・寺院名（任意）'],['luck','吉凶（任意）'],['song','御歌'],['items','項目と原文（１行に１項目）']].map(([k,t],i)=>`<label>${t}${i<2?`<input name=${k} value="${esc(d[k]).replaceAll('"','&quot;')}">`:`<textarea rows=3 name=${k} placeholder="${i===2?'御歌がなければ空欄で進めます':'例：待人　来れど遅し'}">${esc(d[k])}</textarea>`}</label>`).join('')}
+function parseSlip(raw){
+let out={luck:'',num:'',song:'',body:'',items:''},part='body'
+for(let line of raw.split(/\r?\n/)){
+let s=line.replace(/\s/g,'');if(!s)continue
+let n=s.match(/第[〇零一二三四五六七八九十百壱弐参拾0-9０-９]+番/);if(n&&!out.num){out.num=n[0];s=s.replace(n[0],'')}
+let g=s.match(/^(?:運勢|吉凶|御神籤|おみくじ)?[:：]?(大吉|中吉|小吉|末吉|半吉|大凶|小凶|吉|凶)$/);if(g&&!out.luck){out.luck=g[1];continue}
+if(/^(御歌|和歌|御詠歌|みうた)/.test(s)){part='song';s=s.replace(/^(御歌|和歌|御詠歌|みうた)[:：]?/,'')}
+else if(/^(願望|願事|待人|待ち人|失物|探物|旅行|商売|学問|相場|争事|恋愛|転居|出産|病気|縁談|健康|仕事|金運|方角)/.test(s))part='items'
+else if(/^(運勢|運気|教え|神の教)/.test(s))part='body'
+if(s)out[part]+=(out[part]?'\n':'')+s
+}return out}
+let job=0
+async function scan(vertical=true){
+const id=++job,src=url,base='https://cdn.jsdelivr.net/npm/'
+show('<h1>原文を読み取り中</h1><p role=status>初回は日本語の認識データを取得します。</p><button onclick="home()">中止する</button>')
+let worker,timer
+try{
+let run=async()=>{
+let img=new Image();img.src=src;await img.decode()
+let c=document.createElement('canvas'),scale=Math.min(1,1900/Math.max(img.width,img.height));c.width=img.width*scale;c.height=img.height*scale;c.getContext('2d').drawImage(img,0,0,c.width,c.height)
+if(!window.Tesseract)await new Promise((ok,no)=>{let el=document.createElement('script');el.src=base+'tesseract.js@6.0.1/dist/tesseract.min.js';el.onload=ok;el.onerror=no;document.head.append(el)})
+if(id!==job)return
+let lang=vertical?'jpn_vert':'jpn'
+worker=await Tesseract.createWorker(lang,1,{workerPath:base+'tesseract.js@6.0.1/dist/worker.min.js',corePath:base+'tesseract.js-core@6.1.2',langPath:base+'@tesseract.js-data/'+lang+'@1.0.0/4.0.0',logger:x=>{if(id===job&&x.status==='recognizing text')m.querySelector('p').textContent='文字を確認中 '+Math.round(x.progress*100)+'%'}})
+if(id!==job){worker.terminate();return}
+await worker.setParameters({tessedit_pageseg_mode:vertical?'5':'3'})
+return (await worker.recognize(c)).data}
+let data=await Promise.race([run(),new Promise((_,no)=>timer=setTimeout(no,90000))])
+if(id!==job)return
+if(!data.text.trim())throw Error()
+Object.assign(d,parseSlip(data.text));d.notice='要確認：'+(vertical?'縦':'横')+'書きの読み取り候補です。写真と見比べ、誤字や区切りを訂正してください。'
+}catch{if(id!==job)return;d.notice='読み取れませんでした。通信や写真の向きを確認し、再試行するか、写真からコピーした文字を貼り付けてください。'}
+finally{clearTimeout(timer);worker?.terminate()}
+if(id===job){job++;edit()}
+}
+function retry(v){if(confirm('訂正内容を読み取り直した結果に置き換えますか？')){d.place=m.querySelector('[name=place]').value;scan(v)}}
+function start(sample,auto){let now=new Date();d={id:Date.now(),sample,num:'',body:'',date:new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),place:'',luck:sample?'吉':'',song:sample?poem:'',items:sample?'願望　時を待て\n待人　来れど遅し\n失物　出づる':'',};auto?scan():edit()}
+function edit(){show(`<small>${d.sample?'サンプル（架空の御籤）':url?'写真から読み取り':'手入力'}</small><h1>原文を確認する</h1>
+${url?`<img src="${url}" alt="選んだ写真" onerror="this.replaceWith('写真を表示できません。JPEGで選び直してください')"><p class=note>${esc(d.notice)}</p><button onclick="retry(true)">縦書きで再読取</button>　<button onclick="retry(false)">横書きで再読取</button>`:''}
+<form><p class=note>記録日　${d.date}</p>
+${[['place','神社・寺院名（任意）'],['luck','吉凶'],['num','御籤番号'],['song','御歌'],['body','運勢本文・未分類の原文'],['items','項目と原文（１行に１項目）']].map(([k,t],i)=>`<label>${t}${i<3?`<input name=${k} value="${esc(d[k]).replaceAll('"','&quot;')}">`:`<textarea rows=3 name=${k} placeholder="${i===5?'例：待人　来れど遅し':'該当なしなら空欄'}">${esc(d[k])}</textarea>`}</label>`).join('')}
 <p class=note>読めない文字は「？」にしてください。要確認として残し、解釈しません。</p><button class="action primary">意味を読む</button></form>`)
-m.querySelector('form').onsubmit=e=>{e.preventDefault();Object.assign(d,Object.fromEntries(new FormData(e.target)));if(!(d.song+d.items+d.luck).trim())return alert('御歌・項目・吉凶のどれかを入力してください');read(false)}}
+m.querySelector('form').onsubmit=e=>{e.preventDefault();Object.assign(d,Object.fromEntries(new FormData(e.target)));if(!(d.song+d.items+d.luck+d.body+d.num).trim())return alert('原文がありません。写真を撮り直してください');read(false)}}
 const dict={'時を待て':'よい時機が来るまで待ちなさい。','来れど遅し':'来ることは来るが、遅くなる。','出づる':'探しているものが見つかる。','叶う':'願いがかなう。','来る':'待っている人が来る。','出でず':'探し物は見つからない。','急ぐべからず':'急いではいけない。','よろし':'よいでしょう。'}
 function gloss(t){let a=t.replace(/[\s。、]/g,'');if(/[？?□]/.test(a))return '要確認';if(a===poem.replace(/\s/g,''))return 'まだ冬なのに春がすぐ隣まで来ているので、隔ての垣根から花が散ってくることだ。';return dict[a.replace(/^(待人|願望|失物|旅行|商売|恋愛|学問|縁談)[:：]?/,'')]??'辞書に該当なし。原文のみ表示します。'}
 function read(saved){
 let parts=[d.song,...d.items.split('\n')];if(!saved)d.meanings=parts.map(gloss)
 function block(t,i){return !t.trim()?'':`<section><small>原文</small><article>${esc(t)}</article><b>${d.meanings[i]==='要確認'?'要確認':'現代語訳'}</b><p>${esc(d.meanings[i])}</p>${i===0&&t===poem?'<hr><small>AIによる解釈例（固定文）</small><p>雪を花に見立て、季節の境目を隣家との垣根に重ねた歌。冬のただ中にも、次の季節の気配を見つけています。</p>':''}</section>`}
-show(`<small>${d.sample?'サンプル ｜ ':''}${d.date}　${esc(d.place)}</small><h1>一枚の読み解き</h1>吉凶　${esc(d.luck||'記載なし')}<p class=note>試作版は一部の定型句と例歌のみ対応。AIの自動解説は未接続です。</p><h2>御歌</h2>${block(d.song,0)||'入力なし'}<h2>項目別の意味</h2>${parts.map((t,i)=>i?block(t,i):'').join('')||'入力なし'}
+show(`<small>${d.sample?'サンプル ｜ ':''}${d.date}　${esc(d.place)}</small><h1>一枚の読み解き</h1>${esc(d.num||'')}　吉凶　${esc(d.luck||'未確認')}<p class=note>試作版は一部の定型句と例歌のみ対応。AIの自動解説は未接続です。</p><h2>御歌</h2>${block(d.song,0)||'入力なし'}${d.body?`<h2>運勢本文・未分類</h2><article>${esc(d.body)}</article>`:""}<h2>項目別の意味</h2>${parts.map((t,i)=>i?block(t,i):'').join('')||'入力なし'}
 ${saved?'<button class=action onclick="book()">帳に戻る</button><button onclick="removeEntry()">この記録を削除</button>':'<button onclick="edit()">原文を訂正する</button><button class="action primary" onclick="save()">おみくじ帳に保存</button><button onclick="home()">保存せずに終了</button>'}`)}
 function list(){return JSON.parse(localStorage.getItem(key)||'[]').sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)}
 function save(){try{localStorage.setItem(key,JSON.stringify([d,...list().filter(x=>x.id!==d.id)]));book()}catch{alert('保存できません。ブラウザの保存設定をご確認ください。')}}
